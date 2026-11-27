@@ -43,24 +43,41 @@ const currentMonthStr = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-function IvaCard({ month }: { month: string }) {
+function IvaCard() {
   const [iva, setIva] = useState<{ periodo: string; vencimiento: string; debito: number; credito: number; saldo: number } | null>(null);
   const [ivaError, setIvaError] = useState(false);
 
   useEffect(() => {
     let cancelado = false;
-    // month es el período de venta; la API declara el mes anterior al mes de vencimiento
-    const [y, m] = month.split('-').map(Number);
-    const siguiente = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+    // F29 vigente: el que vence el próximo 12 (declara el mes anterior a ese vencimiento).
+    // Siempre fijo a hoy en Chile, independiente del mes del selector.
+    // Hasta el día 12 sigue vigente el F29 que vence ese mes; desde el 13 pasa al siguiente.
+    const hoyCl = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    let [y, m] = hoyCl.split('-').map(Number);
+    const dia = Number(hoyCl.split('-')[2]);
+    if (dia > 12) { m += 1; if (m === 13) { m = 1; y += 1; } }
+    const siguiente = `${y}-${String(m).padStart(2, '0')}`;
     fetch(`/api/finanzas/iva?mes=${siguiente}`)
       .then(r => (r.ok ? r.json() : Promise.reject(new Error('iva'))))
       .then(d => { if (!cancelado) { setIva(d); setIvaError(false); } })
       .catch(() => { if (!cancelado) setIvaError(true); });
     return () => { cancelado = true; };
-  }, [month]);
+  }, []);
 
-  if (ivaError) return null;
-  if (!iva) return null;
+  if (ivaError) {
+    return (
+      <div className="bg-slate-800/50 border border-red-500/30 rounded-2xl p-6 mb-6 text-sm text-red-300">
+        No se pudo cargar el F29 vigente. Recarga la página para intentar de nuevo.
+      </div>
+    );
+  }
+  if (!iva) {
+    return (
+      <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6 mb-6 text-sm text-slate-400">
+        Cargando F29…
+      </div>
+    );
+  }
 
   const aPagar = iva.saldo > 0;
   return (
@@ -156,7 +173,7 @@ function DashboardTab() {
             ))}
           </div>
 
-          <IvaCard month={month} />
+          <IvaCard />
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2 bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6">
               <h2 className="text-lg font-bold text-white mb-4">Tendencia 6 meses</h2>
