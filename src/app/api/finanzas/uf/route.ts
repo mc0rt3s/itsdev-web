@@ -24,8 +24,14 @@ export async function GET(request: NextRequest) {
     }
 
     // Fetch from mindicador.cl
-    const res = await fetch('https://mindicador.cl/api/uf', { next: { revalidate: 0 } });
-    if (!res.ok) {
+    // Errores de red (ECONNRESET, TLS) también deben caer al caché.
+    let res: Response | null = null;
+    try {
+      res = await fetch('https://mindicador.cl/api/uf', { cache: 'no-store' });
+    } catch (netError) {
+      console.warn('UF: mindicador.cl no responde, usando caché', netError);
+    }
+    if (!res || !res.ok) {
       // Return cached if available even if stale
       if (cached) return NextResponse.json({ valor: Number(cached.valor), fromCache: true });
       return NextResponse.json({ error: 'No se pudo obtener el valor de la UF' }, { status: 503 });
