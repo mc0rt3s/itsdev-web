@@ -45,6 +45,11 @@ export async function PATCH(
             return NextResponse.json({ error: 'Factura no encontrada' }, { status: 404 });
         }
 
+        // ponytail: sin fechaPago/montoPagado, 'pagada' no se puede asignar a mano. Add when conciliación exista.
+        if (estado === 'pagada') {
+            return NextResponse.json({ error: 'No se puede marcar pagada sin pago registrado.' }, { status: 400 });
+        }
+
         // Validate transition
         const allowedTransitions = VALID_TRANSITIONS[factura.estado] || [];
         if (!allowedTransitions.includes(estado)) {

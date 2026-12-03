@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { requireAuth } from '@/lib/api';
 
 // GET survey by id
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const authResult = await requireAuth();
+  if ('response' in authResult) return authResult.response;
   try {
     const { id } = await params;
     const survey = await prisma.survey.findUnique({
@@ -38,6 +41,8 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const authResult = await requireAuth();
+  if ('response' in authResult) return authResult.response;
   try {
     const { id } = await params;
     const body = await req.json();
@@ -67,6 +72,8 @@ export async function DELETE(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const authResult = await requireAuth();
+  if ('response' in authResult) return authResult.response;
   try {
     const { id } = await params;
     await prisma.survey.delete({

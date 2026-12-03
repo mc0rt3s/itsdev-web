@@ -268,7 +268,6 @@ export default function FinanzasFacturas() {
             { value: 'emitida', label: 'Emitida' },
             { value: 'enviada', label: 'Enviada' },
             { value: 'pendiente', label: 'Pendiente' },
-            { value: 'pagada', label: 'Pagada' },
             { value: 'cancelada', label: 'Cancelada' },
             { value: 'vencida', label: 'Vencida' },
         ];

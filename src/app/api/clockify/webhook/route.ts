@@ -1,5 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { createHash, timingSafeEqual } from 'crypto';
+
+function constantEq(a: string, b: string): boolean {
+  // Hash both to equal length so timingSafeEqual never throws on length mismatch.
+  const ha = createHash('sha256').update(a).digest();
+  const hb = createHash('sha256').update(b).digest();
+  return timingSafeEqual(ha, hb);
+}
+
 
 const PRECIO_HORA_NORMAL = 50000; // CLP, usar desde config después
 const PRECIO_HORA_FUERA_HORARIO = 75000; // CLP
@@ -21,9 +30,12 @@ interface ClockifyWebhookEvent {
 
 export async function POST(request: NextRequest) {
   try {
-    // TODO: Validar X-Clockify-Signature header
+    // Clockify envía el token del webhook en X-Clockify-Signature (ver docs/TESTING-CLOCKIFY-WEBHOOK.md).
+    // Comparación de token en tiempo constante. Validación HMAC pendiente de confirmar formato.
+    const secret = process.env.CLOCKIFY_WEBHOOK_SECRET;
     const signature = request.headers.get('x-clockify-signature');
-    // if (!signature) return NextResponse.json({ error: 'Missing signature' }, { status: 401 });
+    if (!secret) return NextResponse.json({ error: 'CLOCKIFY_WEBHOOK_SECRET no configurado' }, { status: 500 });
+    if (!signature || !constantEq(signature, secret)) return NextResponse.json({ error: 'Firma inválida' }, { status: 401 });
 
     const event: ClockifyWebhookEvent = await request.json();
 

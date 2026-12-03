@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/api';
 import { prisma } from '@/lib/prisma';
 import { getSession } from 'next-auth/react';
 
 // GET all surveys
 export async function GET() {
+  const authResult = await requireAuth();
+  if ('response' in authResult) return authResult.response;
   try {
     const surveys = await prisma.survey.findMany({
       orderBy: { createdAt: 'desc' },
@@ -25,6 +28,8 @@ export async function GET() {
 
 // POST create survey
 export async function POST(req: NextRequest) {
+  const authResult = await requireAuth();
+  if ('response' in authResult) return authResult.response;
   try {
     const body = await req.json();
     const { titulo, descripcion, activo } = body;
