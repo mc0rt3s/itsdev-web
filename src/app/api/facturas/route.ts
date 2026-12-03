@@ -89,6 +89,9 @@ export async function POST(request: NextRequest) {
 
         return NextResponse.json(factura, { status: 201 });
     } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+            return NextResponse.json({ error: 'Ya existe una factura con ese número. Cambia el folio.' }, { status: 409 });
+        }
         console.error('Error al crear factura:', error);
         return NextResponse.json({ error: 'Error al crear factura' }, { status: 500 });
     }
