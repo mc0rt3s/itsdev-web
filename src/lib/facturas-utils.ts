@@ -45,3 +45,15 @@ export function calcularTotalesFactura(items: FacturaItemInput[]): {
     total,
   };
 }
+
+// Folio sugerido: máximo correlativo existente del año + 1 (evita colisión con numero @unique).
+export function siguienteFolio(facturas: { numero: string }[], anio: number): string {
+    const prefijo = `FAC-${anio}-`;
+    let max = 0;
+    for (const f of facturas) {
+        if (!f.numero.startsWith(prefijo)) continue;
+        const n = parseInt(f.numero.slice(prefijo.length), 10);
+        if (!Number.isNaN(n) && n > max) max = n;
+    }
+    return `${prefijo}${String(max + 1).padStart(3, '0')}`;
+}

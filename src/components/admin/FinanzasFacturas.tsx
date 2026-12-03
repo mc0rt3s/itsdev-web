@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { useToast } from '@/components/Toast';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { siguienteFolio } from '@/lib/facturas-utils';
 
 interface Factura {
     id: string;
@@ -187,7 +188,7 @@ export default function FinanzasFacturas() {
         setViewingFactura(null);
         setFormData({
             clienteId: '',
-            numero: `FAC-${new Date().getFullYear()}-${String(facturas.length + 1).padStart(3, '0')}`,
+            numero: siguienteFolio(facturas, new Date().getFullYear()),
             numeroSII: '',
             fechaEmision: formatChileDateForInput(new Date()),
             fechaVenc: formatChileDateForInput(new Date()),
