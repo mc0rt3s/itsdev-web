@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     // Current month
     const [facturasPagadas, gastos, facturasPendientes, facturasPagadasAnt, gastosAnt] = await Promise.all([
       prisma.factura.findMany({
-        where: { estado: 'pagada', fechaEmision: { gte: inicioMes, lt: finMesEx } },
+        where: { estado: { not: 'cancelada' }, fechaEmision: { gte: inicioMes, lt: finMesEx } },
         select: { total: true, moneda: true },
       }),
       prisma.gasto.findMany({
@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
       }),
       // Previous month
       prisma.factura.findMany({
-        where: { estado: 'pagada', fechaEmision: { gte: inicioMesAnt, lt: inicioMesEx } },
+        where: { estado: { not: 'cancelada' }, fechaEmision: { gte: inicioMesAnt, lt: inicioMesEx } },
         select: { total: true },
       }),
       prisma.gasto.findMany({
@@ -72,7 +72,7 @@ export async function GET(request: NextRequest) {
     for (let i = 5; i >= 0; i--) {
       const { desde: d, hasta: dEndEx } = rangoMesChile(year, month - i + 1);
       const [fi, gi] = await Promise.all([
-        prisma.factura.findMany({ where: { estado: 'pagada', fechaEmision: { gte: d, lt: dEndEx } }, select: { total: true } }),
+        prisma.factura.findMany({ where: { estado: { not: 'cancelada' }, fechaEmision: { gte: d, lt: dEndEx } }, select: { total: true } }),
         prisma.gasto.findMany({ where: { fecha: { gte: d, lt: dEndEx } }, select: { monto: true } }),
       ]);
       const ing = fi.reduce((s, f) => s + f.total, 0);
