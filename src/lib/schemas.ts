@@ -141,8 +141,8 @@ export const facturaSchema = z.object({
   clienteId: z.string().min(1, 'El cliente es requerido'),
   numero: z.string().min(1, 'El número de factura es requerido'),
   numeroSII: z.string().optional().nullable(),
-  fechaEmision: z.string().transform((str) => new Date(str)),
-  fechaVenc: z.string().transform((str) => new Date(str)),
+  fechaEmision: z.string(),
+  fechaVenc: z.string(),
   // ponytail: 'pagada' fuera hasta que exista registro de pago (fechaPago/montoPagado). Add when conciliación exista.
   estado: z.enum(['emitida', 'enviada', 'pendiente', 'cancelada', 'vencida']).default('emitida'),
   formaPago: z.enum(['CONTADO', 'CREDITO', 'SIN_COSTO']).default('CONTADO'),
