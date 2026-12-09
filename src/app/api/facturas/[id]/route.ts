@@ -67,10 +67,6 @@ export async function PATCH(
         if (estado && !['emitida', 'enviada', 'pendiente', 'pagada', 'cancelada', 'vencida'].includes(estado)) {
             return NextResponse.json({ error: 'Estado inválido' }, { status: 400 });
         }
-        // ponytail: sin campo de pago real (fechaPago/montoPagado), 'pagada' solo puede venir de facturas ya pagadas. Add when conciliación exista.
-        if (estado === 'pagada' && actual.estado !== 'pagada') {
-            return NextResponse.json({ error: 'No se puede marcar pagada sin pago registrado.' }, { status: 400 });
-        }
         if (formaPago && !['CONTADO', 'CREDITO', 'SIN_COSTO'].includes(formaPago)) {
             return NextResponse.json({ error: 'Forma de pago inválida' }, { status: 400 });
         }

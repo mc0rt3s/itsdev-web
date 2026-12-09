@@ -61,57 +61,6 @@ interface DashboardData {
     periodo: string;
 }
 
-function RegistrarPagoForm({ factura, onRegistrado }: { factura: Factura; onRegistrado: (f: Factura) => void }) {
-    const toast = useToast();
-    const [monto, setMonto] = useState('');
-    const [fecha, setFecha] = useState(formatChileDateForInput(new Date()));
-    const [metodo, setMetodo] = useState('transferencia');
-    const [referencia, setReferencia] = useState('');
-    const [saving, setSaving] = useState(false);
-
-    const guardar = async () => {
-        setSaving(true);
-        try {
-            const res = await fetch(`/api/facturas/${factura.id}/pagos`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ monto: Number(monto), fecha, metodo, referencia: referencia || null }),
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
-            toast.success(data.pagadaCompleta ? 'Pago registrado. Factura pagada.' : 'Pago parcial registrado');
-            setMonto('');
-            setReferencia('');
-            const detalle = await fetch(`/api/facturas/${factura.id}`);
-            if (detalle.ok) onRegistrado(await detalle.json());
-        } catch (error: unknown) {
-            toast.error(error instanceof Error ? error.message : 'Error al registrar pago');
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    return (
-        <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
-            <p className="text-xs uppercase font-bold tracking-wide text-emerald-400">Registrar pago</p>
-            <div className="mt-3 grid grid-cols-1 md:grid-cols-5 gap-3 text-sm">
-                <input type="number" min="0" step="any" placeholder="Monto" value={monto} onChange={e => setMonto(e.target.value)} className="bg-slate-900 border border-slate-600 rounded-lg p-2 text-white" />
-                <input type="date" value={fecha} onChange={e => setFecha(e.target.value)} className="bg-slate-900 border border-slate-600 rounded-lg p-2 text-white" />
-                <select value={metodo} onChange={e => setMetodo(e.target.value)} className="bg-slate-900 border border-slate-600 rounded-lg p-2 text-white">
-                    <option value="transferencia">Transferencia</option>
-                    <option value="tarjeta">Tarjeta</option>
-                    <option value="efectivo">Efectivo</option>
-                    <option value="cheque">Cheque</option>
-                </select>
-                <input type="text" placeholder="Referencia" value={referencia} onChange={e => setReferencia(e.target.value)} className="bg-slate-900 border border-slate-600 rounded-lg p-2 text-white" />
-                <button onClick={guardar} disabled={saving || !monto} className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 rounded-lg p-2 text-white font-medium">
-                    {saving ? 'Guardando...' : 'Registrar'}
-                </button>
-            </div>
-        </div>
-    );
-}
-
 function formatChileDateForInput(date: Date) {
     return new Intl.DateTimeFormat('en-CA', {
         timeZone: 'America/Santiago',
@@ -319,6 +268,7 @@ export default function FinanzasFacturas() {
             { value: 'emitida', label: 'Emitida' },
             { value: 'enviada', label: 'Enviada' },
             { value: 'pendiente', label: 'Pendiente' },
+            { value: 'pagada', label: 'Pagada' },
             { value: 'cancelada', label: 'Cancelada' },
             { value: 'vencida', label: 'Vencida' },
         ];
@@ -1033,10 +983,6 @@ export default function FinanzasFacturas() {
                                         <p className="text-xs uppercase font-bold tracking-wide text-slate-500">Notas</p>
                                         <pre className="mt-2 whitespace-pre-wrap text-sm text-slate-300 font-sans">{viewingFactura.notas}</pre>
                                     </div>
-                                )}
-
-                                {!['pagada', 'cancelada'].includes(viewingFactura.estado) && (
-                                    <RegistrarPagoForm factura={viewingFactura} onRegistrado={(f) => { setViewingFactura(f); fetchData(); }} />
                                 )}
 
                                 {isFacturaPagada(viewingFactura) && (
