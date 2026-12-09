@@ -7,6 +7,7 @@
     "prebuild": "prisma generate",
     "build": "next build",
     "start": "next start",
+    "start:prod": "prisma db push && next start",
     "lint": "eslint",
     "test": "node --experimental-strip-types --test tests/**/*.test.ts",
     "db:seed": "npx tsx prisma/seed.ts",
