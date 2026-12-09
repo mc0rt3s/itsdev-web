@@ -47,6 +47,17 @@ export async function incrementFolio(cafId: string): Promise<void> {
   await prisma.siiCaf.update({ where: { id: cafId }, data: { folioActual: { increment: 1 } } });
 }
 
+function unescapeXml(escaped: string): string {
+  return escaped.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+}
+
+/** SII SOAP RPC devuelve la respuesta como string escapado dentro de <metodoReturn>. Se extrae, desescapa y parsea. */
+function extractSiiXmlResponse(soapXml: string): string {
+  const returnMatch = soapXml.match(/<\w+Return[^>]*>([\s\S]*?)<\/\w+Return>/);
+  if (!returnMatch) throw new Error('No se encontró <metodoReturn> en respuesta SOAP del SII');
+  return unescapeXml(returnMatch[1].trim());
+}
+
 export async function authenticateFromBase64(certBase64: string, certPassword: string, env: 'certification' | 'production'): Promise<string> {
   const certData = loadCertFromBase64(certBase64, certPassword);
   const baseUrl = env === 'production' ? 'https://palena.sii.cl' : 'https://maullin.sii.cl';
@@ -64,9 +75,18 @@ export async function authenticateFromBase64(certBase64: string, certPassword: s
   }
   const seedXml = await seedRes.text();
 
-  // 2. Parse seed
-  const seedMatch = seedXml.match(/<SEMILLA[^>]*>([^<]+)<\/SEMILLA>/);
-  if (!seedMatch) throw new Error(`No SEMILLA in CrSeed response. Response: ${seedXml.slice(0, 500)}`);
+  // 2. Parse seed from RPC-style SOAP response (escaped XML inside <getSeedReturn>)
+  const innerXml = extractSiiXmlResponse(seedXml);
+
+  // Check estado
+  const estadoMatch = innerXml.match(/<SII:ESTADO[^>]*>([^<]+)<\/SII:ESTADO>/i);
+  if (estadoMatch && estadoMatch[1] !== '00') {
+    const glosaMatch = innerXml.match(/<SII:GLOSA[^>]*>([^<]+)<\/SII:GLOSA>/i);
+    throw new Error(`SII CrSeed error (${estadoMatch[1]}): ${glosaMatch ? glosaMatch[1] : 'error desconocido'}`);
+  }
+
+  const seedMatch = innerXml.match(/<SII:SEMILLA[^>]*>([^<]+)<\/SII:SEMILLA>/i);
+  if (!seedMatch) throw new Error('No SEMILLA en respuesta CrSeed del SII');
   const seed = seedMatch[1];
 
   // 3. Sign seed
@@ -85,9 +105,17 @@ export async function authenticateFromBase64(certBase64: string, certPassword: s
   }
   const tokenXml = await tokenRes.text();
 
-  // 5. Parse token
-  const tokenMatch = tokenXml.match(/<TOKEN[^>]*>([^<]+)<\/TOKEN>/);
-  if (!tokenMatch) throw new Error('No TOKEN in GetTokenFromSeed response');
+  // 5. Parse token from RPC-style SOAP response
+  const tokenInnerXml = extractSiiXmlResponse(tokenXml);
+
+  const tokenEstadoMatch = tokenInnerXml.match(/<SII:ESTADO[^>]*>([^<]+)<\/SII:ESTADO>/i);
+  if (tokenEstadoMatch && tokenEstadoMatch[1] !== '00') {
+    const glosaMatch = tokenInnerXml.match(/<SII:GLOSA[^>]*>([^<]+)<\/SII:GLOSA>/i);
+    throw new Error(`SII GetTokenFromSeed error (${tokenEstadoMatch[1]}): ${glosaMatch ? glosaMatch[1] : 'error desconocido'}`);
+  }
+
+  const tokenMatch = tokenInnerXml.match(/<SII:TOKEN[^>]*>([^<]+)<\/SII:TOKEN>/i);
+  if (!tokenMatch) throw new Error('No TOKEN en respuesta GetTokenFromSeed del SII');
   return tokenMatch[1];
 }
 
