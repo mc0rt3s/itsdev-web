@@ -52,7 +52,7 @@ export async function authenticateFromBase64(certBase64: string, certPassword: s
   const baseUrl = env === 'production' ? 'https://palena.sii.cl' : 'https://maullin.sii.cl';
 
   // 1. Get seed via fetch with SOAPAction header (required by SII)
-  const soapEnvelope = '<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Header/><soapenv:Body><getCrSeed/></soapenv:Body></soapenv:Envelope>';
+  const soapEnvelope = '<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Header/><soapenv:Body><getSeed/></soapenv:Body></soapenv:Envelope>';
   const seedRes = await fetch(`${baseUrl}/DTEWS/CrSeed.jws`, {
     method: 'POST',
     headers: { 'Content-Type': 'text/xml; charset=utf-8', 'SOAPAction': '""' },
