@@ -86,7 +86,7 @@ export async function authenticateFromBase64(certBase64: string, certPassword: s
   }
 
   const seedMatch = innerXml.match(/<SII:SEMILLA[^>]*>([^<]+)<\/SII:SEMILLA>/i);
-  if (!seedMatch) throw new Error('No SEMILLA en respuesta CrSeed del SII');
+  if (!seedMatch) throw new Error(`No SEMILLA en respuesta CrSeed del SII. XML interno: ${innerXml.slice(0, 500)}`);
   const seed = seedMatch[1];
 
   // 3. Sign seed
