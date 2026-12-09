@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
   typescript: { ignoreBuildErrors: true },
 
   // Paquetes que deben ejecutarse en el servidor (no bundleados)
-  serverExternalPackages: ['pg', '@prisma/adapter-pg'],
+  serverExternalPackages: ['pg', '@prisma/adapter-pg', 'axios', 'node-forge', 'tough-cookie', 'fast-xml-parser', 'playwright-core'],
   async redirects() {
     return [
       { source: '/admin/facturas', destination: '/admin/finanzas', permanent: true },
