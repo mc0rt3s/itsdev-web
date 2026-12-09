@@ -6,6 +6,7 @@ interface SiiConfig {
   id?: string;
   certBase64?: string;
   certPassword?: string;
+  claveTributaria?: string;
   rutFirmante: string;
   rutEmpresa: string;
   razonSocial: string;
@@ -70,7 +71,7 @@ export default function ConfiguracionPage() {
       .then(r => r.json())
       .then(data => {
         if (data.config) {
-          setConfig({ ...defaultConfig, ...data.config, certBase64: '', certPassword: '' });
+          setConfig({ ...defaultConfig, ...data.config, certBase64: '', certPassword: '', claveTributaria: '' });
           setConfigLoaded(true);
         }
       })
@@ -117,6 +118,7 @@ export default function ConfiguracionPage() {
       const payload: Record<string, unknown> = { ...config };
       if (!payload.certBase64) delete payload.certBase64;
       if (!payload.certPassword) delete payload.certPassword;
+      if (!payload.claveTributaria) delete payload.claveTributaria;
 
       if (configLoaded && !config.certBase64) {
         const existing = await fetch('/api/configuracion/sii').then(r => r.json());
@@ -260,7 +262,18 @@ export default function ConfiguracionPage() {
                 type="password"
                 value={config.certPassword || ''}
                 onChange={e => setConfig(prev => ({ ...prev, certPassword: e.target.value }))}
-                placeholder={configLoaded ? '(dejar vacío mantiene la actual — NO, debes reingresarla)' : ''}
+                placeholder={configLoaded ? 'Reingresa la clave para cambiarla' : ''}
+                className="w-full bg-slate-700/50 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm text-slate-400 mb-1">Clave tributaria SII (portal, para RCV)</label>
+              <input
+                type="password"
+                value={config.claveTributaria || ''}
+                onChange={e => setConfig(prev => ({ ...prev, claveTributaria: e.target.value }))}
+                placeholder={configLoaded ? 'Reingresa la clave para cambiarla' : ''}
                 className="w-full bg-slate-700/50 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-cyan-500"
               />
             </div>

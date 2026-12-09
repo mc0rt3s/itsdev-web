@@ -1,6 +1,7 @@
 export interface SiiConfigData {
   certBase64: string;
   certPassword: string;
+  claveTributaria: string | null;
   rutFirmante: string;
   rutEmpresa: string;
   razonSocial: string;

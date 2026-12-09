@@ -6,6 +6,7 @@ import { z } from 'zod';
 const siiConfigSchema = z.object({
   certBase64:      z.string().min(1),
   certPassword:    z.string().min(1),
+  claveTributaria: z.string().min(1).optional(),
   rutFirmante:     z.string().min(1),
   rutEmpresa:      z.string().min(1),
   razonSocial:     z.string().min(1),
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth({ roles: ['admin'] });
   if ('response' in auth) return auth.response;
 
-  const cfg = await prisma.siiConfig.findFirst({ omit: { certBase64: true, certPassword: true } as never });
+  const cfg = await prisma.siiConfig.findFirst();
   if (!cfg) return NextResponse.json({ config: null });
 
   return NextResponse.json({
@@ -31,6 +32,7 @@ export async function GET(request: NextRequest) {
       ...cfg,
       certBase64: '[configurado]',
       certPassword: '[configurado]',
+      claveTributaria: cfg.claveTributaria ? '[configurado]' : null,
     },
   });
 }

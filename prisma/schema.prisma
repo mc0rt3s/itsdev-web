@@ -420,6 +420,7 @@ model SiiConfig {
   id              String   @id @default(cuid())
   certBase64      String   // .p12 codificado en base64
   certPassword    String   // clave del certificado
+  claveTributaria String?  // clave del portal SII (RCV); distinta del certificado
   rutFirmante     String   // RUT del representante legal (ej: "12345678-9")
   rutEmpresa      String   // RUT empresa (ej: "76732709-9")
   razonSocial     String
@@ -446,6 +447,28 @@ model SiiCaf {
   updatedAt   DateTime @updatedAt
 
   @@unique([tipoDte, ambiente])
+}
+
+// Compras (facturas recibidas) traídas del RCV del SII. Fuente del crédito fiscal del F29.
+model FacturaRecibida {
+  id              String   @id @default(cuid())
+  rutEmisor       String   // RUT del proveedor
+  razonSocial     String
+  tipoDte         Int      // 33, 34, 61, ...
+  folio           Int
+  fechaEmision    DateTime
+  periodoAnio     Int
+  periodoMes      Int
+  montoNeto       Float    @default(0)
+  montoExento     Float    @default(0)
+  iva             Float    @default(0)
+  montoTotal      Float    @default(0)
+  estadoContab    String   // REGISTRO | RECLAMADO | PENDIENTE
+  raw             Json?    // fila original del RCV
+  sincronizadaAt  DateTime @default(now())
+
+  @@unique([rutEmisor, tipoDte, folio])
+  @@index([periodoAnio, periodoMes])
 }
 
 model Pipeline {

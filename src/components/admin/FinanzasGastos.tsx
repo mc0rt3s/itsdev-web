@@ -336,6 +336,7 @@ export default function FinanzasGastos() {
     };
 
     useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch inicial en mount, no hay estado externo que sincronizar
         fetchData();
         fetchMetrics();
         fetchProveedores();

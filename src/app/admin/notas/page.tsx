@@ -152,6 +152,7 @@ export default function NotasPage() {
   });
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch inicial en mount
     fetchNotas();
   }, []);
 

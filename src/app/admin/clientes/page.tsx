@@ -125,6 +125,7 @@ export default function ClientesPage() {
 
   useEffect(() => {
     if (editingCliente?.clockifyClientId && clockifyWorkspaces.length > 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sincroniza selección al cambiar cliente en edición
       findWorkspaceForClient(editingCliente.clockifyClientId);
     }
   }, [editingCliente, clockifyWorkspaces, findWorkspaceForClient]);
@@ -248,6 +249,7 @@ export default function ClientesPage() {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch inicial en mount
     fetchClientes();
   }, []);
 

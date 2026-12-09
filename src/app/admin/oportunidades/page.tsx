@@ -92,11 +92,15 @@ export default function OportunidadesPage() {
     setLoading(false);
   }, []);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch inicial en mount
+    fetchAll();
+  }, [fetchAll]);
 
   useEffect(() => {
     if (newModal) {
       fetch('/api/clientes').then(r => r.json()).then(d => setClientes(Array.isArray(d) ? d : []));
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- inicializa form al abrir modal
       setForm(prev => ({ ...prev, stageId: newModal.stageId }));
     }
   }, [newModal]);

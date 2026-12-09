@@ -44,25 +44,47 @@ const currentMonthStr = () => {
 };
 
 function IvaCard() {
-  const [iva, setIva] = useState<{ periodo: string; vencimiento: string; debito: number; credito: number; saldo: number } | null>(null);
+  const [iva, setIva] = useState<{ periodo: string; vencimiento: string; debito: number; credito: number; saldo: number; proyeccionProximo: number | null } | null>(null);
   const [ivaError, setIvaError] = useState(false);
+  const [sincronizando, setSincronizando] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelado = false;
-    // F29 vigente: el que vence el próximo 12 (declara el mes anterior a ese vencimiento).
-    // Siempre fijo a hoy en Chile, independiente del mes del selector.
-    // Hasta el día 12 sigue vigente el F29 que vence ese mes; desde el 13 pasa al siguiente.
+  // F29 vigente: el que vence el próximo 12 (declara el mes anterior a ese vencimiento).
+  // Siempre fijo a hoy en Chile, independiente del mes del selector.
+  // Hasta el día 12 sigue vigente el F29 que vence ese mes; desde el 13 pasa al siguiente.
+  const cargar = useCallback(async () => {
     const hoyCl = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     let [y, m] = hoyCl.split('-').map(Number);
     const dia = Number(hoyCl.split('-')[2]);
     if (dia > 12) { m += 1; if (m === 13) { m = 1; y += 1; } }
-    const siguiente = `${y}-${String(m).padStart(2, '0')}`;
-    fetch(`/api/finanzas/iva?mes=${siguiente}`)
-      .then(r => (r.ok ? r.json() : Promise.reject(new Error('iva'))))
-      .then(d => { if (!cancelado) { setIva(d); setIvaError(false); } })
-      .catch(() => { if (!cancelado) setIvaError(true); });
-    return () => { cancelado = true; };
+    const r = await fetch(`/api/finanzas/iva?mes=${y}-${String(m).padStart(2, '0')}`);
+    if (!r.ok) throw new Error('iva');
+    setIva(await r.json());
+    setIvaError(false);
   }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch inicial en mount
+    cargar().catch(() => setIvaError(true));
+  }, [cargar]);
+
+  // Trae compras del RCV del SII para el período declarado y recalcula el F29.
+  const sincronizar = async () => {
+    if (!iva) return;
+    setSincronizando(true);
+    setSyncMsg(null);
+    try {
+      const r = await fetch(`/api/finanzas/rcv-sync?mes=${iva.periodo}`, { method: 'POST' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Error al sincronizar');
+      setSyncMsg(`${d.total} compras sincronizadas`);
+      await cargar();
+    } catch (e) {
+      setSyncMsg(e instanceof Error ? e.message : 'Error al sincronizar');
+    } finally {
+      setSincronizando(false);
+    }
+  };
 
   if (ivaError) {
     return (
@@ -84,15 +106,25 @@ function IvaCard() {
     <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6 mb-6">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-bold text-white">IVA {iva.periodo}</h2>
-        <span className="text-xs text-slate-400">Vence {iva.vencimiento}</span>
+        <div className="flex items-center gap-3">
+          <span className="text-xs text-slate-400">Vence {iva.vencimiento}</span>
+          <button
+            onClick={sincronizar}
+            disabled={sincronizando}
+            className="text-xs px-3 py-1.5 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-50"
+          >
+            {sincronizando ? 'Sincronizando…' : 'Sincronizar compras SII'}
+          </button>
+        </div>
       </div>
+      {syncMsg && <p className="text-xs text-slate-400 mb-3">{syncMsg}</p>}
       <div className="grid grid-cols-3 gap-4">
         <div>
           <p className="text-xs text-slate-400 uppercase">Débito (ventas)</p>
           <p className="text-xl font-bold text-emerald-400">{CLP(iva.debito)}</p>
         </div>
         <div>
-          <p className="text-xs text-slate-400 uppercase">Crédito (gastos)</p>
+          <p className="text-xs text-slate-400 uppercase">Crédito (compras SII)</p>
           <p className="text-xl font-bold text-cyan-400">{CLP(iva.credito)}</p>
         </div>
         <div>
@@ -100,6 +132,11 @@ function IvaCard() {
           <p className={`text-xl font-bold ${aPagar ? 'text-rose-400' : 'text-emerald-400'}`}>{CLP(Math.abs(iva.saldo))}</p>
         </div>
       </div>
+      {iva.proyeccionProximo !== null && (
+        <p className="text-xs text-slate-400 mt-4">
+          Proyección próximo F29: {iva.proyeccionProximo > 0 ? 'a pagar' : 'remanente'} ~{CLP(Math.abs(iva.proyeccionProximo))} (promedio de los 3 meses anteriores)
+        </p>
+      )}
     </div>
   );
 }
@@ -121,7 +158,10 @@ function DashboardTab() {
     setLoading(false);
   }, []);
 
-  useEffect(() => { fetchData(month); }, [month, fetchData]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch al cambiar mes seleccionado
+    fetchData(month);
+  }, [month, fetchData]);
 
   const kpis = data ? [
     { label: 'Ingresos', value: data.ingresos, prev: data.ingresosAnt, color: 'text-emerald-400', bg: 'bg-emerald-500/10', border: 'border-emerald-500/20', positive: true },

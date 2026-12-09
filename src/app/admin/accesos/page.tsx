@@ -488,6 +488,7 @@ export default function AccesosPage() {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch inicial en mount
     fetchAccesos();
     fetchClientes();
   }, []);

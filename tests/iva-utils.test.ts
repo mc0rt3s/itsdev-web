@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rangoMesChile, resumenIva } from '../src/lib/iva-utils';
+import { proyectarSaldo, rangoMesChile, resumenIva } from '../src/lib/iva-utils.ts';
 
 test('rango octubre 2026 en Chile: inicio 00:00 local, fin 00:00 nov local', () => {
     const { desde, hasta } = rangoMesChile(2026, 10);
@@ -26,4 +26,10 @@ test('resumenIva: débito - crédito, redondeado', () => {
 test('resumenIva: saldo negativo = remanente a favor', () => {
     const r = resumenIva([], [{ iva: 500 }]);
     assert.equal(r.saldo, -500);
+});
+
+test('proyectarSaldo: promedio redondeado de meses pasados; null sin historia', () => {
+    assert.equal(proyectarSaldo([1000, 2000, 2501]), 1834);
+    assert.equal(proyectarSaldo([-500, 500]), 0);
+    assert.equal(proyectarSaldo([]), null);
 });

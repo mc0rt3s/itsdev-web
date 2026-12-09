@@ -106,6 +106,7 @@ export default function ProyectosPage() {
 
     useEffect(() => {
         if (!nuevoClienteIdFromUrl || clientes.length === 0) return;
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- inicializa form a partir de param de URL
         setEditingProyecto(null);
         setFormData((prev) => ({
             ...prev,
@@ -279,6 +280,7 @@ export default function ProyectosPage() {
     };
 
     useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch inicial en mount
         fetchProyectos();
         fetchClientes();
     }, []);

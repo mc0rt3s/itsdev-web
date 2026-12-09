@@ -45,6 +45,7 @@ export default function NotificacionesPage() {
     useEffect(() => {
         if (typeof window !== 'undefined') {
             const stored = window.localStorage.getItem(READ_KEY);
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- lee valor inicial desde localStorage en mount
             if (stored) setReadAt(stored);
         }
 

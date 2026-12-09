@@ -30,7 +30,17 @@ export function rangoMesChile(anio: number, mes: number): { desde: Date; hasta: 
 }
 
 /**
- * Resumen F29 simple. Débito = IVA de facturas emitidas; crédito = IVA de gastos.
+ * Proyección del saldo F29 del próximo período: promedio simple de los saldos de los últimos meses.
+ * Sin modelo: un promedio móvil basta para estimar, no para declarar.
+ * ponytail: promedio simple sin estacionalidad; add when haya >12 meses de histórico.
+ */
+export function proyectarSaldo(saldosPasados: number[]): number | null {
+    if (saldosPasados.length === 0) return null;
+    return Math.round(saldosPasados.reduce((s, n) => s + n, 0) / saldosPasados.length);
+}
+
+/**
+ * Resumen F29 simple. Débito = IVA de facturas emitidas; crédito = IVA de compras (FacturaRecibida del RCV).
  * Saldo > 0 = pagar al SII; saldo < 0 = remanente a favor.
  */
 export function resumenIva(facturas: FacturaIva[], gastos: GastoIva[]) {

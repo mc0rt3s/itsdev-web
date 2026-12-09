@@ -63,6 +63,7 @@ export default function ReunionesPage() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch inicial en mount
     load();
     fetch("/api/clientes")
       .then((r) => (r.ok ? r.json() : []))

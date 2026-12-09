@@ -579,6 +579,7 @@ export default function CotizacionesPage() {
     };
 
     useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch inicial en mount
         fetchData();
         fetchValores();
     }, []);

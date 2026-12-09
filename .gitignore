@@ -57,3 +57,6 @@ dev.db
 # tokensave index
 .tokensave/
 .aider*
+
+# Salida RCV del SII (RUTs de terceros)
+sii-rcv-out-*/

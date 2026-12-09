@@ -180,6 +180,7 @@ export default function FinanzasFacturas() {
 
     useEffect(() => {
         if (activeTab === 'dashboard') {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch al activar tab dashboard
             fetchDashboard();
         }
     }, [activeTab, fetchDashboard]);
@@ -691,6 +692,7 @@ export default function FinanzasFacturas() {
     };
 
     useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch inicial en mount, no hay estado externo que sincronizar
         fetchData();
     }, []);
 

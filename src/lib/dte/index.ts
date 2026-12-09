@@ -16,6 +16,7 @@ export async function getSiiConfig(): Promise<SiiConfigData> {
   return {
     certBase64:      cfg.certBase64,
     certPassword:    cfg.certPassword,
+    claveTributaria: cfg.claveTributaria,
     rutFirmante:     cfg.rutFirmante,
     rutEmpresa:      cfg.rutEmpresa,
     razonSocial:     cfg.razonSocial,
