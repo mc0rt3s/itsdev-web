@@ -66,7 +66,7 @@ export async function authenticateFromBase64(certBase64: string, certPassword: s
 
   // 2. Parse seed
   const seedMatch = seedXml.match(/<SEMILLA[^>]*>([^<]+)<\/SEMILLA>/);
-  if (!seedMatch) throw new Error('No SEMILLA in CrSeed response');
+  if (!seedMatch) throw new Error(`No SEMILLA in CrSeed response. Response: ${seedXml.slice(0, 500)}`);
   const seed = seedMatch[1];
 
   // 3. Sign seed
