@@ -1,4 +1,4 @@
-import { loadCertFromBase64, getSeed, getToken, signSeedFromCertData, createSiiHttpClient } from '@emisso/sii';
+import { loadCertFromBase64, signSeedFromCertData, createSiiHttpClient } from '@emisso/sii';
 import prisma from '@/lib/prisma';
 import { parseCafXml } from './caf';
 import { buildDteXml } from './xml-builder';
@@ -49,11 +49,46 @@ export async function incrementFolio(cafId: string): Promise<void> {
 
 export async function authenticateFromBase64(certBase64: string, certPassword: string, env: 'certification' | 'production'): Promise<string> {
   const certData = loadCertFromBase64(certBase64, certPassword);
-  const client = createSiiHttpClient({ rateLimitMs: 0 });
-  const seed = await getSeed({ env, certPath: '', certPassword }, client);
+  const baseUrl = env === 'production' ? 'https://palena.sii.cl' : 'https://maullin.sii.cl';
+
+  // 1. Get seed via fetch with SOAPAction header (required by SII)
+  const soapEnvelope = '<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Header/><soapenv:Body><getCrSeed/></soapenv:Body></soapenv:Envelope>';
+  const seedRes = await fetch(`${baseUrl}/DTEWS/CrSeed.jws`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/xml; charset=utf-8', 'SOAPAction': '""' },
+    body: soapEnvelope,
+  });
+  if (!seedRes.ok) {
+    const text = await seedRes.text();
+    throw new Error(`SII CrSeed failed (${seedRes.status}): ${text.slice(0, 300)}`);
+  }
+  const seedXml = await seedRes.text();
+
+  // 2. Parse seed
+  const seedMatch = seedXml.match(/<SEMILLA[^>]*>([^<]+)<\/SEMILLA>/);
+  if (!seedMatch) throw new Error('No SEMILLA in CrSeed response');
+  const seed = seedMatch[1];
+
+  // 3. Sign seed
   const signedSeed = signSeedFromCertData(seed, certData);
-  const { token } = await getToken(signedSeed, { env, certPath: '', certPassword }, client);
-  return token;
+
+  // 4. Exchange for token
+  const tokenEnvelope = `<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Header/><soapenv:Body><getTokenFromSeed><pszXml><![CDATA[${signedSeed}]]></pszXml></getTokenFromSeed></soapenv:Body></soapenv:Envelope>`;
+  const tokenRes = await fetch(`${baseUrl}/DTEWS/GetTokenFromSeed.jws`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/xml; charset=utf-8', 'SOAPAction': '""' },
+    body: tokenEnvelope,
+  });
+  if (!tokenRes.ok) {
+    const text = await tokenRes.text();
+    throw new Error(`SII GetTokenFromSeed failed (${tokenRes.status}): ${text.slice(0, 300)}`);
+  }
+  const tokenXml = await tokenRes.text();
+
+  // 5. Parse token
+  const tokenMatch = tokenXml.match(/<TOKEN[^>]*>([^<]+)<\/TOKEN>/);
+  if (!tokenMatch) throw new Error('No TOKEN in GetTokenFromSeed response');
+  return tokenMatch[1];
 }
 
 export async function emitirDte(input: DteInput): Promise<EmitResult> {
