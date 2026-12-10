@@ -1,10 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Image from 'next/image';
 import { useToast } from '@/components/Toast';
 import ConfirmDialog from '@/components/ConfirmDialog';
-import GastosCharts from '@/components/admin/GastosCharts';
 
 interface Gasto {
     id: string;
@@ -33,24 +32,16 @@ const categorias = [
     { value: 'otros', label: 'Otros' },
 ];
 
-interface DashboardMetrics {
-    totalMesActual: number;
-    totalMesAnterior: number;
-    variacionPorcentual: number;
-    totalGeneral: number;
-    totalRegistros: number;
-    promedioMensual: number;
-    porCategoria: Array<{ categoria: string; total: number; cantidad: number }>;
-    porProveedor: Array<{ proveedor: string; total: number; cantidad: number }>;
-    tendenciaMensual: Array<{ mes: string; total: number; cantidad: number }>;
-}
+const CLP = (n: number) =>
+    new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(n);
+
+const hoy = new Date().toISOString().split('T')[0];
+const inicioAño = `${new Date().getFullYear()}-01-01`;
 
 export default function FinanzasGastos() {
     const toast = useToast();
     const [gastos, setGastos] = useState<Gasto[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [loadingMetrics, setLoadingMetrics] = useState(true);
-    const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
+    const [loading, setLoading] = useState(false);
     const [proveedores, setProveedores] = useState<string[]>([]);
     const [showModal, setShowModal] = useState(false);
     const [viewingGasto, setViewingGasto] = useState<Gasto | null>(null);
@@ -67,12 +58,19 @@ export default function FinanzasGastos() {
         title: '',
         message: '',
         onConfirm: () => {},
-        type: 'info'
+        type: 'info',
     });
+
+    const [filtros, setFiltros] = useState({
+        fechaDesde: inicioAño,
+        fechaHasta: hoy,
+        categoria: '',
+        proveedor: '',
+    });
+    const [proveedorInput, setProveedorInput] = useState('');
 
     const [formData, setFormData] = useState({
         monto: '',
-        iva: '',
         moneda: 'CLP' as 'CLP' | 'USD' | 'UF',
         montoOriginal: '',
         tipoCambio: '',
@@ -88,7 +86,6 @@ export default function FinanzasGastos() {
     const [comprobanteFile, setComprobanteFile] = useState<File | null>(null);
     const [comprobantePreview, setComprobantePreview] = useState<string | null>(null);
 
-
     const fetchProveedores = async () => {
         try {
             const res = await fetch('/api/gastos/proveedores');
@@ -101,44 +98,50 @@ export default function FinanzasGastos() {
         }
     };
 
-    const fetchData = async () => {
+    const fetchData = useCallback(async (f: typeof filtros) => {
+        setLoading(true);
         try {
-            const res = await fetch('/api/gastos');
-            if (res.ok) {
-                const data = await res.json();
-                setGastos(data);
-            }
+            const params = new URLSearchParams();
+            if (f.fechaDesde) params.set('fechaDesde', f.fechaDesde);
+            if (f.fechaHasta) params.set('fechaHasta', f.fechaHasta + 'T23:59:59');
+            if (f.categoria) params.set('categoria', f.categoria);
+            if (f.proveedor) params.set('proveedor', f.proveedor);
+            const res = await fetch(`/api/gastos?${params}`);
+            if (res.ok) setGastos(await res.json());
         } catch (error) {
             console.error('Error:', error);
         } finally {
             setLoading(false);
         }
+    }, []);
+
+    useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch inicial
+        fetchData(filtros);
+        fetchProveedores();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    const buscar = () => {
+        const f = { ...filtros, proveedor: proveedorInput };
+        setFiltros(f);
+        fetchData(f);
     };
 
-    const fetchMetrics = async () => {
-        try {
-            const res = await fetch('/api/gastos/dashboard');
-            if (res.ok) {
-                const data = await res.json();
-                setMetrics(data);
-            }
-        } catch (error) {
-            console.error('Error al cargar métricas:', error);
-        } finally {
-            setLoadingMetrics(false);
-        }
+    const limpiar = () => {
+        const f = { fechaDesde: inicioAño, fechaHasta: hoy, categoria: '', proveedor: '' };
+        setFiltros(f);
+        setProveedorInput('');
+        fetchData(f);
     };
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (file) {
             setComprobanteFile(file);
-            // Crear preview para imágenes
             if (file.type.startsWith('image/')) {
                 const reader = new FileReader();
-                reader.onloadend = () => {
-                    setComprobantePreview(reader.result as string);
-                };
+                reader.onloadend = () => { setComprobantePreview(reader.result as string); };
                 reader.readAsDataURL(file);
             } else {
                 setComprobantePreview(null);
@@ -146,19 +149,13 @@ export default function FinanzasGastos() {
         }
     };
 
-    const uploadComprobante = async (): Promise<string | null> => {
-        if (!comprobanteFile) return formData.comprobante;
-
+    const uploadComprobante = async () => {
+        if (!comprobanteFile) return null;
         setUploading(true);
         try {
-            const uploadFormData = new FormData();
-            uploadFormData.append('file', comprobanteFile);
-
-            const res = await fetch('/api/gastos/upload', {
-                method: 'POST',
-                body: uploadFormData,
-            });
-
+            const formDataUpload = new FormData();
+            formDataUpload.append('file', comprobanteFile);
+            const res = await fetch('/api/uploads/comprobantes', { method: 'POST', body: formDataUpload });
             if (res.ok) {
                 const data = await res.json();
                 return data.path;
@@ -177,22 +174,17 @@ export default function FinanzasGastos() {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setSaving(true);
-
         try {
-            // Subir comprobante si hay uno nuevo
             let comprobantePath = formData.comprobante;
             if (comprobanteFile) {
                 const uploadedPath = await uploadComprobante();
-                if (!uploadedPath) {
-                    setSaving(false);
-                    return;
-                }
+                if (!uploadedPath) { setSaving(false); return; }
                 comprobantePath = uploadedPath;
             }
 
             const payload = {
                 monto: formData.moneda === 'CLP' ? parseFloat(formData.monto) : 0,
-                iva: formData.tipoDocumento === 'factura' && formData.iva !== '' ? parseFloat(formData.iva) : null,
+                iva: null,
                 moneda: formData.moneda,
                 montoOriginal: formData.moneda === 'CLP' ? null : parseFloat(formData.montoOriginal),
                 tipoCambio: formData.moneda === 'CLP' ? null : parseFloat(formData.tipoCambio),
@@ -206,47 +198,36 @@ export default function FinanzasGastos() {
             };
 
             if (viewingGasto) {
-                // Actualizar
                 const res = await fetch(`/api/gastos/${viewingGasto.id}`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        ...payload,
-                        comprobanteAnterior: viewingGasto.comprobante,
-                    }),
+                    body: JSON.stringify({ ...payload, comprobanteAnterior: viewingGasto.comprobante }),
                 });
-
                 if (res.ok) {
                     toast.success('Gasto actualizado');
                     closeModal();
-                    fetchData();
-                    fetchMetrics();
+                    fetchData(filtros);
                     fetchProveedores();
                 } else {
                     const error = await res.json();
                     toast.error(error.error || 'Error al actualizar gasto');
                 }
             } else {
-                // Crear
                 const res = await fetch('/api/gastos', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload),
                 });
-
                 if (res.ok) {
                     toast.success('Gasto registrado');
                     closeModal();
-                    fetchData();
-                    fetchMetrics();
+                    fetchData(filtros);
                     fetchProveedores();
                 } else {
                     const error = await res.json();
-                    toast.error(error.error || 'Error al registrar gasto');
+                    toast.error(error.error || 'Error al crear gasto');
                 }
             }
-        } catch {
-            toast.error('Error al guardar gasto');
         } finally {
             setSaving(false);
         }
@@ -255,7 +236,6 @@ export default function FinanzasGastos() {
     const openNewModal = () => {
         setFormData({
             monto: '',
-            iva: '',
             moneda: 'CLP' as 'CLP' | 'USD' | 'UF',
             montoOriginal: '',
             tipoCambio: '',
@@ -277,7 +257,6 @@ export default function FinanzasGastos() {
         setViewingGasto(gasto);
         setFormData({
             monto: gasto.monto.toString(),
-            iva: gasto.iva != null ? gasto.iva.toString() : '',
             moneda: (gasto.moneda ?? 'CLP') as 'CLP' | 'USD' | 'UF',
             montoOriginal: gasto.montoOriginal != null ? gasto.montoOriginal.toString() : '',
             tipoCambio: gasto.tipoCambio != null ? gasto.tipoCambio.toString() : '',
@@ -308,13 +287,12 @@ export default function FinanzasGastos() {
             message: '¿Estás seguro de que deseas eliminar este gasto? Esta acción no se puede deshacer.',
             type: 'danger',
             onConfirm: async () => {
-                setConfirmDialog({ ...confirmDialog, isOpen: false });
+                setConfirmDialog(d => ({ ...d, isOpen: false }));
                 try {
                     const res = await fetch(`/api/gastos/${id}`, { method: 'DELETE' });
                     if (res.ok) {
                         toast.success('Gasto eliminado');
-                        fetchData();
-                        fetchMetrics();
+                        fetchData(filtros);
                         fetchProveedores();
                     } else {
                         const error = await res.json();
@@ -323,127 +301,129 @@ export default function FinanzasGastos() {
                 } catch {
                     toast.error('Error al eliminar gasto');
                 }
-            }
+            },
         });
     };
 
-    const formatPrice = (price: number) => {
-        return new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP' }).format(price);
-    };
+    const getCategoriaLabel = (categoria: string) =>
+        categorias.find(c => c.value === categoria)?.label || categoria;
 
-    const getCategoriaLabel = (categoria: string) => {
-        return categorias.find(c => c.value === categoria)?.label || categoria;
-    };
-
-    useEffect(() => {
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch inicial en mount, no hay estado externo que sincronizar
-        fetchData();
-        fetchMetrics();
-        fetchProveedores();
-    }, []);
-
-    if (loading || loadingMetrics) {
-        return (
-            <div className="flex items-center justify-center h-64">
-                <div className="text-slate-400">Cargando...</div>
-            </div>
-        );
-    }
+    const totalFiltrado = gastos.reduce((s, g) => s + g.monto, 0);
 
     return (
-        <div className="space-y-6">
-            <div className="flex justify-between items-center">
-                <div>
-                    <h1 className="text-3xl font-bold text-white">Gastos</h1>
-                    <p className="text-slate-400 mt-1">Registro de gastos y pagos a proveedores</p>
+        <div className="space-y-5">
+            {/* Header + Filtros */}
+            <div className="flex flex-wrap gap-4 items-end justify-between">
+                <div className="flex flex-wrap gap-3 items-end">
+                    <div>
+                        <label className="text-xs text-slate-400 mb-1 block">Desde</label>
+                        <input
+                            type="date"
+                            value={filtros.fechaDesde}
+                            onChange={e => setFiltros(f => ({ ...f, fechaDesde: e.target.value }))}
+                            className="bg-slate-800/50 border border-slate-700/50 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                        />
+                    </div>
+                    <div>
+                        <label className="text-xs text-slate-400 mb-1 block">Hasta</label>
+                        <input
+                            type="date"
+                            value={filtros.fechaHasta}
+                            onChange={e => setFiltros(f => ({ ...f, fechaHasta: e.target.value }))}
+                            className="bg-slate-800/50 border border-slate-700/50 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                        />
+                    </div>
+                    <div>
+                        <label className="text-xs text-slate-400 mb-1 block">Categoría</label>
+                        <select
+                            value={filtros.categoria}
+                            onChange={e => setFiltros(f => ({ ...f, categoria: e.target.value }))}
+                            className="bg-slate-800/50 border border-slate-700/50 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                        >
+                            <option value="">Todas</option>
+                            {categorias.map(c => (
+                                <option key={c.value} value={c.value}>{c.label}</option>
+                            ))}
+                        </select>
+                    </div>
+                    <div>
+                        <label className="text-xs text-slate-400 mb-1 block">Proveedor</label>
+                        <input
+                            type="text"
+                            value={proveedorInput}
+                            onChange={e => setProveedorInput(e.target.value)}
+                            onKeyDown={e => { if (e.key === 'Enter') buscar(); }}
+                            placeholder="Buscar..."
+                            className="bg-slate-800/50 border border-slate-700/50 rounded-lg px-3 py-2 text-white text-sm w-40 focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                        />
+                    </div>
+                    <button
+                        onClick={buscar}
+                        disabled={loading}
+                        className="px-4 py-2 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-sm hover:bg-cyan-500/20 disabled:opacity-50 transition-colors"
+                    >
+                        {loading ? 'Buscando…' : 'Buscar'}
+                    </button>
+                    <button
+                        onClick={limpiar}
+                        className="px-3 py-2 rounded-lg text-slate-400 text-sm hover:text-slate-200 transition-colors"
+                    >
+                        Limpiar
+                    </button>
                 </div>
                 <button
                     onClick={openNewModal}
-                    className="bg-gradient-to-r from-cyan-500 to-violet-500 text-white font-bold px-6 py-3 rounded-xl hover:shadow-lg hover:shadow-cyan-500/25 transition-all"
+                    className="bg-gradient-to-r from-cyan-500 to-violet-500 text-white font-bold px-5 py-2.5 rounded-xl hover:shadow-lg hover:shadow-cyan-500/25 transition-all text-sm"
                 >
-                    + Nuevo Gasto
+                    + Nuevo gasto
                 </button>
             </div>
 
-            {/* Dashboard de Métricas */}
-            {metrics && (
-                <>
-                    {/* Tarjetas de Resumen */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                        <div className="bg-gradient-to-br from-red-500/10 to-red-600/10 backdrop-blur-sm border border-red-500/30 rounded-xl p-6">
-                            <p className="text-slate-400 text-sm mb-1">Gastos Mes Actual</p>
-                            <p className="text-2xl font-bold text-white mt-2">{formatPrice(metrics.totalMesActual)}</p>
-                            {metrics.variacionPorcentual !== 0 && (
-                                <p className={`text-xs mt-2 ${metrics.variacionPorcentual > 0 ? 'text-red-400' : 'text-emerald-400'}`}>
-                                    {metrics.variacionPorcentual > 0 ? '↑' : '↓'} {Math.abs(metrics.variacionPorcentual).toFixed(1)}% vs mes anterior
-                                </p>
-                            )}
-                        </div>
-                        <div className="bg-gradient-to-br from-slate-500/10 to-slate-600/10 backdrop-blur-sm border border-slate-500/30 rounded-xl p-6">
-                            <p className="text-slate-400 text-sm mb-1">Total General</p>
-                            <p className="text-2xl font-bold text-white mt-2">{formatPrice(metrics.totalGeneral)}</p>
-                            <p className="text-xs text-slate-400 mt-2">{metrics.totalRegistros} registros</p>
-                        </div>
-                        <div className="bg-gradient-to-br from-cyan-500/10 to-cyan-600/10 backdrop-blur-sm border border-cyan-500/30 rounded-xl p-6">
-                            <p className="text-slate-400 text-sm mb-1">Promedio Mensual</p>
-                            <p className="text-2xl font-bold text-white mt-2">{formatPrice(metrics.promedioMensual)}</p>
-                            <p className="text-xs text-slate-400 mt-2">Últimos 6 meses</p>
-                        </div>
-                        <div className="bg-gradient-to-br from-violet-500/10 to-violet-600/10 backdrop-blur-sm border border-violet-500/30 rounded-xl p-6">
-                            <p className="text-slate-400 text-sm mb-1">Mes Anterior</p>
-                            <p className="text-2xl font-bold text-white mt-2">{formatPrice(metrics.totalMesAnterior)}</p>
-                            <p className="text-xs text-slate-400 mt-2">Comparación</p>
-                        </div>
-                    </div>
-
-                    {/* Gráficos */}
-                    <GastosCharts
-                        porCategoria={metrics.porCategoria}
-                        porProveedor={metrics.porProveedor}
-                        tendenciaMensual={metrics.tendenciaMensual}
-                    />
-                </>
-            )}
-
-            {/* Lista de gastos */}
-            <div className="bg-slate-800 rounded-xl border border-slate-700/50 overflow-hidden">
+            {/* Tabla */}
+            <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl overflow-hidden">
                 <div className="overflow-x-auto">
-                    <table className="w-full">
+                    <table className="w-full text-sm">
                         <thead className="bg-slate-900/50">
                             <tr>
-                                <th className="px-6 py-3 text-left text-xs font-bold text-slate-400 uppercase">Fecha</th>
-                                <th className="px-6 py-3 text-left text-xs font-bold text-slate-400 uppercase">Motivo</th>
-                                <th className="px-6 py-3 text-left text-xs font-bold text-slate-400 uppercase">Categoría</th>
-                                <th className="px-6 py-3 text-left text-xs font-bold text-slate-400 uppercase">Proveedor</th>
-                                <th className="px-6 py-3 text-right text-xs font-bold text-slate-400 uppercase">Monto</th>
-                                <th className="px-6 py-3 text-center text-xs font-bold text-slate-400 uppercase">Comprobante</th>
-                                <th className="px-6 py-3 text-center text-xs font-bold text-slate-400 uppercase">Acciones</th>
+                                <th className="px-5 py-3 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">Fecha</th>
+                                <th className="px-5 py-3 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">Motivo</th>
+                                <th className="px-5 py-3 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">Categoría</th>
+                                <th className="px-5 py-3 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">Proveedor</th>
+                                <th className="px-5 py-3 text-right text-xs font-bold text-slate-400 uppercase tracking-wider">Monto</th>
+                                <th className="px-5 py-3 text-center text-xs font-bold text-slate-400 uppercase tracking-wider">Doc.</th>
+                                <th className="px-5 py-3 text-center text-xs font-bold text-slate-400 uppercase tracking-wider">Acciones</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-700/50">
-                            {gastos.length === 0 ? (
+                            {loading ? (
                                 <tr>
-                                    <td colSpan={7} className="px-6 py-12 text-center text-slate-400">
-                                        No hay gastos registrados
+                                    <td colSpan={7} className="px-5 py-10 text-center text-slate-400">Cargando…</td>
+                                </tr>
+                            ) : gastos.length === 0 ? (
+                                <tr>
+                                    <td colSpan={7} className="px-5 py-10 text-center text-slate-500">
+                                        Sin gastos en el período seleccionado
                                     </td>
                                 </tr>
                             ) : (
-                                gastos.map((gasto) => (
+                                gastos.map(gasto => (
                                     <tr key={gasto.id} className="hover:bg-slate-700/30 transition-colors">
-                                        <td className="px-6 py-4 text-sm text-slate-300">
+                                        <td className="px-5 py-3 text-slate-300 whitespace-nowrap">
                                             {new Date(gasto.fecha).toLocaleDateString('es-CL')}
                                         </td>
-                                        <td className="px-6 py-4 text-sm text-white font-medium">{gasto.motivo}</td>
-                                        <td className="px-6 py-4">
+                                        <td className="px-5 py-3 text-white font-medium max-w-[200px] truncate" title={gasto.motivo}>
+                                            {gasto.motivo}
+                                        </td>
+                                        <td className="px-5 py-3">
                                             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-cyan-500/20 text-cyan-300">
                                                 {getCategoriaLabel(gasto.categoria)}
                                             </span>
                                         </td>
-                                        <td className="px-6 py-4 text-sm text-slate-300">{gasto.proveedor || '-'}</td>
-                                        <td className="px-6 py-4 text-sm text-right font-bold text-white">
-                                            {formatPrice(gasto.monto)}
+                                        <td className="px-5 py-3 text-slate-400">{gasto.proveedor || '—'}</td>
+                                        <td className="px-5 py-3 text-right font-bold text-white whitespace-nowrap">
+                                            {CLP(gasto.monto)}
                                         </td>
-                                        <td className="px-6 py-4 text-center">
+                                        <td className="px-5 py-3 text-center">
                                             {gasto.comprobante ? (
                                                 <a
                                                     href={`/api/uploads/comprobantes/${gasto.comprobante.replace('/uploads/comprobantes/', '')}`}
@@ -451,30 +431,24 @@ export default function FinanzasGastos() {
                                                     rel="noopener noreferrer"
                                                     className="text-cyan-400 hover:text-cyan-300"
                                                 >
-                                                    <svg className="w-5 h-5 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <svg className="w-4 h-4 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                                                     </svg>
                                                 </a>
                                             ) : (
-                                                <span className="text-slate-500">-</span>
+                                                <span className="text-slate-600">—</span>
                                             )}
                                         </td>
-                                        <td className="px-6 py-4">
+                                        <td className="px-5 py-3">
                                             <div className="flex justify-center gap-2">
-                                                <button
-                                                    onClick={() => openDetailModal(gasto)}
-                                                    className="text-cyan-400 hover:text-cyan-300"
-                                                >
-                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <button onClick={() => openDetailModal(gasto)} className="text-cyan-400 hover:text-cyan-300">
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                                                     </svg>
                                                 </button>
-                                                <button
-                                                    onClick={() => handleDelete(gasto.id)}
-                                                    className="text-red-400 hover:text-red-300"
-                                                >
-                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <button onClick={() => handleDelete(gasto.id)} className="text-red-400 hover:text-red-300">
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                                                     </svg>
                                                 </button>
@@ -484,11 +458,24 @@ export default function FinanzasGastos() {
                                 ))
                             )}
                         </tbody>
+                        {gastos.length > 0 && (
+                            <tfoot className="bg-slate-900/70 border-t-2 border-slate-600">
+                                <tr>
+                                    <td colSpan={4} className="px-5 py-3 text-sm font-bold text-slate-300">
+                                        Total — {gastos.length} registros
+                                    </td>
+                                    <td className="px-5 py-3 text-right font-bold text-white whitespace-nowrap">
+                                        {CLP(totalFiltrado)}
+                                    </td>
+                                    <td colSpan={2} />
+                                </tr>
+                            </tfoot>
+                        )}
                     </table>
                 </div>
             </div>
 
-            {/* Modal */}
+            {/* Modal Crear / Editar */}
             {showModal && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
                     <div className="bg-slate-800 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
@@ -509,7 +496,7 @@ export default function FinanzasGastos() {
                                     <label className="block text-sm font-medium text-slate-300 mb-2">Tipo de documento *</label>
                                     <select
                                         value={formData.tipoDocumento}
-                                        onChange={(e) => setFormData({ ...formData, tipoDocumento: e.target.value as typeof formData.tipoDocumento, iva: e.target.value === 'factura' ? formData.iva : '' })}
+                                        onChange={e => setFormData({ ...formData, tipoDocumento: e.target.value as typeof formData.tipoDocumento })}
                                         className="w-full bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-white focus:ring-2 focus:ring-cyan-500 outline-none"
                                     >
                                         <option value="otro">Otro</option>
@@ -523,7 +510,7 @@ export default function FinanzasGastos() {
                                     <label className="block text-sm font-medium text-slate-300 mb-2">Moneda</label>
                                     <select
                                         value={formData.moneda}
-                                        onChange={(e) => setFormData({ ...formData, moneda: e.target.value as 'CLP' | 'USD' | 'UF' })}
+                                        onChange={e => setFormData({ ...formData, moneda: e.target.value as 'CLP' | 'USD' | 'UF' })}
                                         className="w-full bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-white focus:ring-2 focus:ring-cyan-500 outline-none"
                                     >
                                         <option value="CLP">CLP</option>
@@ -533,14 +520,14 @@ export default function FinanzasGastos() {
                                 </div>
                                 {formData.moneda === 'CLP' ? (
                                     <div>
-                                        <label className="block text-sm font-medium text-slate-300 mb-2">Monto (CLP) *</label>
+                                        <label className="block text-sm font-medium text-slate-300 mb-2">Monto total pagado (CLP) *</label>
                                         <input
                                             type="number"
                                             step="0.01"
                                             min="0"
                                             required
                                             value={formData.monto}
-                                            onChange={(e) => setFormData({ ...formData, monto: e.target.value })}
+                                            onChange={e => setFormData({ ...formData, monto: e.target.value })}
                                             className="w-full bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-white focus:ring-2 focus:ring-cyan-500 outline-none"
                                             placeholder="0.00"
                                         />
@@ -555,7 +542,7 @@ export default function FinanzasGastos() {
                                                 min="0"
                                                 required
                                                 value={formData.montoOriginal}
-                                                onChange={(e) => setFormData({ ...formData, montoOriginal: e.target.value })}
+                                                onChange={e => setFormData({ ...formData, montoOriginal: e.target.value })}
                                                 className="w-full bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-white focus:ring-2 focus:ring-cyan-500 outline-none"
                                                 placeholder="0.00"
                                             />
@@ -568,26 +555,12 @@ export default function FinanzasGastos() {
                                                 min="0"
                                                 required
                                                 value={formData.tipoCambio}
-                                                onChange={(e) => setFormData({ ...formData, tipoCambio: e.target.value })}
+                                                onChange={e => setFormData({ ...formData, tipoCambio: e.target.value })}
                                                 className="w-full bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-white focus:ring-2 focus:ring-cyan-500 outline-none"
                                                 placeholder="0.00"
                                             />
                                         </div>
                                     </>
-                                )}
-                                {formData.tipoDocumento === 'factura' && (
-                                    <div>
-                                        <label className="block text-sm font-medium text-slate-300 mb-2">IVA crédito fiscal (opcional)</label>
-                                        <input
-                                            type="number"
-                                            step="0.01"
-                                            min="0"
-                                            value={formData.iva}
-                                            onChange={(e) => setFormData({ ...formData, iva: e.target.value })}
-                                            className="w-full bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-white focus:ring-2 focus:ring-cyan-500 outline-none"
-                                            placeholder="0.00"
-                                        />
-                                    </div>
                                 )}
                                 <div>
                                     <label className="block text-sm font-medium text-slate-300 mb-2">Fecha *</label>
@@ -595,7 +568,7 @@ export default function FinanzasGastos() {
                                         type="date"
                                         required
                                         value={formData.fecha}
-                                        onChange={(e) => setFormData({ ...formData, fecha: e.target.value })}
+                                        onChange={e => setFormData({ ...formData, fecha: e.target.value })}
                                         className="w-full bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-white focus:ring-2 focus:ring-cyan-500 outline-none"
                                     />
                                 </div>
@@ -607,7 +580,7 @@ export default function FinanzasGastos() {
                                     type="text"
                                     required
                                     value={formData.motivo}
-                                    onChange={(e) => setFormData({ ...formData, motivo: e.target.value })}
+                                    onChange={e => setFormData({ ...formData, motivo: e.target.value })}
                                     className="w-full bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-white focus:ring-2 focus:ring-cyan-500 outline-none"
                                     placeholder="Descripción del gasto"
                                 />
@@ -619,13 +592,11 @@ export default function FinanzasGastos() {
                                     <select
                                         required
                                         value={formData.categoria}
-                                        onChange={(e) => setFormData({ ...formData, categoria: e.target.value })}
+                                        onChange={e => setFormData({ ...formData, categoria: e.target.value })}
                                         className="w-full bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-white focus:ring-2 focus:ring-cyan-500 outline-none"
                                     >
-                                        {categorias.map((cat) => (
-                                            <option key={cat.value} value={cat.value}>
-                                                {cat.label}
-                                            </option>
+                                        {categorias.map(cat => (
+                                            <option key={cat.value} value={cat.value}>{cat.label}</option>
                                         ))}
                                     </select>
                                 </div>
@@ -635,15 +606,13 @@ export default function FinanzasGastos() {
                                         type="text"
                                         list="proveedores-list"
                                         value={formData.proveedor}
-                                        onChange={(e) => setFormData({ ...formData, proveedor: e.target.value })}
+                                        onChange={e => setFormData({ ...formData, proveedor: e.target.value })}
                                         className="w-full bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-white focus:ring-2 focus:ring-cyan-500 outline-none"
-                                        placeholder="Nombre del proveedor (o elegir de la lista)"
+                                        placeholder="Nombre del proveedor"
                                         autoComplete="off"
                                     />
                                     <datalist id="proveedores-list">
-                                        {proveedores.map((p) => (
-                                            <option key={p} value={p} />
-                                        ))}
+                                        {proveedores.map(p => <option key={p} value={p} />)}
                                     </datalist>
                                 </div>
                             </div>
@@ -669,10 +638,10 @@ export default function FinanzasGastos() {
                                             />
                                         ) : comprobantePreview.startsWith('/uploads/comprobantes/') ? (
                                             <div>
-                                                <a 
-                                                    href={`/api/uploads/comprobantes/${comprobantePreview.replace('/uploads/comprobantes/', '')}`} 
-                                                    target="_blank" 
-                                                    rel="noopener noreferrer" 
+                                                <a
+                                                    href={`/api/uploads/comprobantes/${comprobantePreview.replace('/uploads/comprobantes/', '')}`}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
                                                     className="text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-2"
                                                 >
                                                     Ver comprobante actual
@@ -690,7 +659,7 @@ export default function FinanzasGastos() {
                                 <label className="block text-sm font-medium text-slate-300 mb-2">Notas</label>
                                 <textarea
                                     value={formData.notas}
-                                    onChange={(e) => setFormData({ ...formData, notas: e.target.value })}
+                                    onChange={e => setFormData({ ...formData, notas: e.target.value })}
                                     rows={3}
                                     className="w-full bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-white focus:ring-2 focus:ring-cyan-500 outline-none"
                                     placeholder="Notas adicionales"
@@ -710,14 +679,13 @@ export default function FinanzasGastos() {
                 </div>
             )}
 
-            {/* Confirm Dialog */}
             <ConfirmDialog
                 isOpen={confirmDialog.isOpen}
                 title={confirmDialog.title}
                 message={confirmDialog.message}
                 type={confirmDialog.type}
                 onConfirm={confirmDialog.onConfirm}
-                onCancel={() => setConfirmDialog({ ...confirmDialog, isOpen: false })}
+                onCancel={() => setConfirmDialog(d => ({ ...d, isOpen: false }))}
             />
         </div>
     );

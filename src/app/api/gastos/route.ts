@@ -17,8 +17,11 @@ export async function GET(request: NextRequest) {
         const fechaDesde = searchParams.get('fechaDesde');
         const fechaHasta = searchParams.get('fechaHasta');
 
+        const proveedor = searchParams.get('proveedor');
+
         const where: Prisma.GastoWhereInput = {};
         if (categoria) where.categoria = categoria;
+        if (proveedor) where.proveedor = { contains: proveedor, mode: 'insensitive' };
         if (fechaDesde || fechaHasta) {
             where.fecha = {};
             if (fechaDesde) where.fecha.gte = new Date(fechaDesde);

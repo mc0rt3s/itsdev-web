@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
 
   const ahora = new Date();
   const { searchParams } = new URL(request.url);
-  const monthParam = searchParams.get('month'); // YYYY-MM format
+  const monthParam = searchParams.get('month');
 
   let year = ahora.getFullYear();
   let month = ahora.getMonth(); // 0-indexed
@@ -20,77 +20,113 @@ export async function GET(request: NextRequest) {
     month = m - 1;
   }
 
-  // Rangos en zona Chile (no hora del servidor, que en Dokploy es UTC). hasta es exclusivo.
   const { desde: inicioMes, hasta: finMesEx } = rangoMesChile(year, month + 1);
-  const { desde: inicioMesAnt, hasta: inicioMesEx } = rangoMesChile(year, month);
+  const prevRange = rangoMesChile(year, month); // month (0-indexed) = previous month in 1-indexed
+  const prevYear = prevRange.desde.getFullYear();
+  const prevMonth = prevRange.desde.getMonth() + 1; // 1-indexed
+
+  const nombresMeses = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 
   try {
-    const nombresMeses = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-
-    // Current month
-    const [facturasPagadas, gastos, facturasPendientes, facturasPagadasAnt, gastosAnt] = await Promise.all([
-      prisma.factura.findMany({
+    const [
+      agIngresos, agGastos,
+      agIngresosPrev, agGastosPrev,
+      agComprasSii, agComprasSiiPrev,
+      agPendiente,
+      comprasSiiTop,
+      gastosCat,
+    ] = await Promise.all([
+      prisma.factura.aggregate({
         where: { estado: { not: 'cancelada' }, fechaEmision: { gte: inicioMes, lt: finMesEx } },
-        select: { total: true, moneda: true },
+        _sum: { total: true },
       }),
-      prisma.gasto.findMany({
+      prisma.gasto.aggregate({
         where: { fecha: { gte: inicioMes, lt: finMesEx } },
-        select: { monto: true, categoria: true },
+        _sum: { monto: true },
       }),
-      prisma.factura.findMany({
+      prisma.factura.aggregate({
+        where: { estado: { not: 'cancelada' }, fechaEmision: { gte: prevRange.desde, lt: prevRange.hasta } },
+        _sum: { total: true },
+      }),
+      prisma.gasto.aggregate({
+        where: { fecha: { gte: prevRange.desde, lt: prevRange.hasta } },
+        _sum: { monto: true },
+      }),
+      prisma.facturaRecibida.aggregate({
+        where: { periodoAnio: year, periodoMes: month + 1 },
+        _sum: { montoTotal: true, iva: true },
+      }),
+      prisma.facturaRecibida.aggregate({
+        where: { periodoAnio: prevYear, periodoMes: prevMonth },
+        _sum: { montoTotal: true },
+      }),
+      prisma.factura.aggregate({
         where: { estado: { notIn: ['pagada', 'cancelada'] }, fechaVenc: { gte: new Date() } },
-        select: { total: true },
+        _sum: { total: true },
       }),
-      // Previous month
-      prisma.factura.findMany({
-        where: { estado: { not: 'cancelada' }, fechaEmision: { gte: inicioMesAnt, lt: inicioMesEx } },
-        select: { total: true },
+      prisma.facturaRecibida.findMany({
+        where: { periodoAnio: year, periodoMes: month + 1 },
+        orderBy: { montoTotal: 'desc' },
+        take: 8,
+        select: { razonSocial: true, rutEmisor: true, tipoDte: true, folio: true, montoNeto: true, iva: true, montoTotal: true },
       }),
-      prisma.gasto.findMany({
-        where: { fecha: { gte: inicioMesAnt, lt: inicioMesEx } },
-        select: { monto: true },
+      prisma.gasto.groupBy({
+        by: ['categoria'],
+        where: { fecha: { gte: inicioMes, lt: finMesEx } },
+        _sum: { monto: true },
+        orderBy: { _sum: { monto: 'desc' } },
       }),
     ]);
 
-    const ingresos = facturasPagadas.reduce((s, f) => s + f.total, 0);
-    const totalGastos = gastos.reduce((s, g) => s + g.monto, 0);
-    const balance = ingresos - totalGastos;
-    const pendiente = facturasPendientes.reduce((s, f) => s + f.total, 0);
+    const ingresos = agIngresos._sum.total ?? 0;
+    const gastosManual = agGastos._sum.monto ?? 0;
+    const ingresosPrev = agIngresosPrev._sum.total ?? 0;
+    const gastosManualPrev = agGastosPrev._sum.monto ?? 0;
+    const comprasSii = agComprasSii._sum.montoTotal ?? 0;
+    const creditoSii = agComprasSii._sum.iva ?? 0;
+    const comprasSiiPrev = agComprasSiiPrev._sum.montoTotal ?? 0;
+    const pendiente = agPendiente._sum.total ?? 0;
+    const balance = ingresos - comprasSii - gastosManual;
+    const balancePrev = ingresosPrev - comprasSiiPrev - gastosManualPrev;
 
-    const ingresosAnt = facturasPagadasAnt.reduce((s, f) => s + f.total, 0);
-    const gastosAntTotal = gastosAnt.reduce((s, g) => s + g.monto, 0);
-
-    // Gastos por categoría
-    const catMap: Record<string, number> = {};
-    gastos.forEach(g => {
-      const cat = g.categoria.charAt(0).toUpperCase() + g.categoria.slice(1);
-      catMap[cat] = (catMap[cat] || 0) + g.monto;
-    });
-
-    // Last 6 months trend
-    const trend = [];
-    for (let i = 5; i >= 0; i--) {
-      const { desde: d, hasta: dEndEx } = rangoMesChile(year, month - i + 1);
-      const [fi, gi] = await Promise.all([
-        prisma.factura.findMany({ where: { estado: { not: 'cancelada' }, fechaEmision: { gte: d, lt: dEndEx } }, select: { total: true } }),
-        prisma.gasto.findMany({ where: { fecha: { gte: d, lt: dEndEx } }, select: { monto: true } }),
-      ]);
-      const ing = fi.reduce((s, f) => s + f.total, 0);
-      const gas = gi.reduce((s, g) => s + g.monto, 0);
-      trend.push({ mes: nombresMeses[d.getMonth()].slice(0,3), ingresos: ing, gastos: gas, balance: ing - gas });
-    }
+    // Trend - 6 months, all months in parallel
+    const trend = await Promise.all(
+      Array.from({ length: 6 }, (_, i) => {
+        const offset = 5 - i;
+        const { desde: d, hasta: dEnd } = rangoMesChile(year, month - offset + 1);
+        const tAnio = d.getFullYear();
+        const tMes = d.getMonth() + 1;
+        return Promise.all([
+          prisma.factura.aggregate({ where: { estado: { not: 'cancelada' }, fechaEmision: { gte: d, lt: dEnd } }, _sum: { total: true } }),
+          prisma.gasto.aggregate({ where: { fecha: { gte: d, lt: dEnd } }, _sum: { monto: true } }),
+          prisma.facturaRecibida.aggregate({ where: { periodoAnio: tAnio, periodoMes: tMes }, _sum: { montoTotal: true } }),
+        ]).then(([fi, gi, ri]) => ({
+          mes: nombresMeses[d.getMonth()].slice(0, 3),
+          ingresos: fi._sum.total ?? 0,
+          gastosManual: gi._sum.monto ?? 0,
+          comprasSii: ri._sum.montoTotal ?? 0,
+        }));
+      })
+    );
 
     return NextResponse.json({
       mes: nombresMeses[month],
       año: year,
       ingresos,
-      gastos: totalGastos,
+      gastosManual,
+      comprasSii,
+      creditoSii,
       balance,
       pendiente,
-      ingresosAnt,
-      gastosAnt: gastosAntTotal,
-      balanceAnt: ingresosAnt - gastosAntTotal,
-      gastosPorCategoria: Object.entries(catMap).map(([name, value]) => ({ name, value })),
+      ingresosPrev,
+      gastosManualPrev,
+      comprasSiiPrev,
+      balancePrev,
+      gastosPorCategoria: gastosCat.map(g => ({
+        name: g.categoria.charAt(0).toUpperCase() + g.categoria.slice(1),
+        value: g._sum.monto ?? 0,
+      })),
+      comprasSiiTop,
       trend,
     });
   } catch (error) {

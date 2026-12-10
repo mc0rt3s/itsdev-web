@@ -1,8 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkAuth } from '@/lib/api-auth';
 import { sincronizarComprasRango } from '@/lib/dte/rcv-sync';
+import prisma from '@/lib/prisma';
 
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+// GET /api/finanzas/rcv-sync?periodo=YYYY-MM  → lista de FacturaRecibida del período
+export async function GET(request: NextRequest) {
+  const ok = await checkAuth(request);
+  if (!ok) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+
+  const periodo = new URL(request.url).searchParams.get('periodo');
+  if (!periodo || !MES.test(periodo)) {
+    return NextResponse.json({ error: 'usa periodo=YYYY-MM' }, { status: 400 });
+  }
+
+  const [anio, mes] = periodo.split('-').map(Number);
+  const facturas = await prisma.facturaRecibida.findMany({
+    where: { periodoAnio: anio, periodoMes: mes },
+    orderBy: { montoTotal: 'desc' },
+    select: { rutEmisor: true, razonSocial: true, tipoDte: true, folio: true, fechaEmision: true, montoNeto: true, iva: true, montoTotal: true },
+  });
+  return NextResponse.json(facturas);
+}
 // Tope por request: cada mes son ~5 s de pausa al SII; más largo se pasa del timeout de la ruta.
 const MAX_MESES = 12;
 
